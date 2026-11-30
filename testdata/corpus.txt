@@ -1,0 +1,300 @@
+<node/>
+=====
+<node><interface name="a.b"><property name="P" type="s" access="readwrite"/></interface></node>
+=====
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<node>
+  <!-- a comment -->
+  <interface name="com.example.Thing">
+    <property name="Level" type="u" access="read"/>
+    <method name="Do"><arg type="s" direction="in"/></method>
+  </interface>
+</node>
+=====
+<?xml version="1.1"?><a/>
+=====
+<?xml version='1.0' encoding='latin1'?><a/>
+=====
+<?xml encoding="Utf-8"?><a/>
+=====
+<?xml version="1.0"?>
+=====
+<?pi data here?><a/>
+=====
+<? bad?><a/>
+=====
+<a b="1" b="2"/>
+=====
+<a b='x"y'/>
+=====
+<a b="x<y"/>
+=====
+<a b=x/>
+=====
+<a b/>
+=====
+<a b = "spaced" >t</a >
+=====
+<a>&lt;&gt;&amp;&apos;&quot;</a>
+=====
+<a>&#65;&#x42;&#X43;&#0;&#xD800;&#1114111;&#1114112;</a>
+=====
+<a>&#65</a>
+=====
+<a>&foo;</a>
+=====
+<a>&;</a>
+=====
+<a>& b</a>
+=====
+<a>&#;</a>
+=====
+<a>&#x;</a>
+=====
+<a>&lt</a>
+=====
+<a>]]></a>
+=====
+<a><![CDATA[x<y]]&z]]></a>
+=====
+<a><![CDATA[unterminated</a>
+=====
+<a><![CDAT[x]]></a>
+=====
+<a>line\x0d\x0aone\x0dtwo\x0d</a>
+=====
+<a b="v\x0d\x0aw"/>
+=====
+<a>\x01</a>
+=====
+<a>\xff</a>
+=====
+<!-- \xff --><a/>
+=====
+<a>\xef\xbf\xbd\xef\xbf\xbe</a>
+=====
+<a></b>
+=====
+</a>
+=====
+<a><b></a></b>
+=====
+<a>
+=====
+<a
+=====
+<a b="
+=====
+<x:a xmlns:x="urn:x"><x:b/><y:c/></x:a>
+=====
+<a xmlns="urn:d"><b xmlns=""/><c/></a>
+=====
+<x:a xmlns:x="urn:1"></y:a>
+=====
+<a:b:c/>
+=====
+<:a/>
+=====
+<a:/>
+=====
+<xml:a xml:lang="en"/>
+=====
+<a xmlns:name="v" name="w" x:name="z"/>
+=====
+<1a/>
+=====
+<a1-.:b/>
+=====
+<é/>
+=====
+<a·b/>
+=====
+<·a/>
+=====
+<a></a >
+=====
+<a></ a>
+=====
+<a></a x>
+=====
+<!-- ok --><!-- bad -- comment --><a/>
+=====
+<!- x --><a/>
+=====
+<!---><a/>
+=====
+<!DOCTYPE a [<!ENTITY e "x>y"> <!-- c > --> <!ELEMENT a ANY>]><a/>
+=====
+<!DOCTYPE a [<!x <y>]><a/>
+=====
+<!DOCTYPE a [<!-- unterminated
+=====
+text before<a/>text after<broken
+=====
+   
+=====
+
+=====
+<a/><b/>
+=====
+<a/>trailing &bad;
+=====
+<a>
+<b/>
+</a>
+=====
+<?xml version="1.0"?><!DOCTYPE x><x a="1">&amp;<y/></x>
+=====
+<a b="&#x3C;"/>
+=====
+<a b="&lt;" c='&quot;'/>
+=====
+<a><?inner pi ?></a>
+=====
+<a/ >
+=====
+<a  />
+=====
+<a\x09b="1"\x0a\x0dc="2"/>
+=====
+<a>tail]]</a>
+=====
+<a>]]]></a>
+=====
+<a b="]]>"/>
+=====
+<a>
+line two
+&bogus;</a>
+=====
+<a>
+
+</b>
+=====
+<a>&#x00000000000000000041;&#00000000000000000000066;</a>
+=====
+<a>&#99999999999999999999999;</a>
+=====
+<a>&#xFFFFFFFFFFFFFFFFF;</a>
+=====
+<a>&#xD800;&#xDFFF;&#x10FFFF;</a>
+=====
+<a>&#x110000;</a>
+=====
+<a\xc3/>
+=====
+<a b\xe9="1"/>
+=====
+<a>&a\xc3;</a>
+=====
+<a><![CDATA[a\x0d\x0ab\x0dc]]></a>
+=====
+<a><![CDATA[\xff]]></a>
+=====
+<a><![CDATA[]]]]></a>
+=====
+<!DOCTYPE a [<>]><a/>
+=====
+<!DOCTYPE a [<!>]><a/>
+=====
+<!DOCTYPE a [<!-x>]><a/>
+=====
+<!DOCTYPE a [<!--x-->]><a/>
+=====
+<!DOCTYPE a [<!<!--c-->]><a/>
+=====
+<!DOCTYPE a "it's >" 'say ">"'><a/>
+=====
+<!DOCTYPE \xff><a/>
+=====
+<!DOCTYPE a [<!-- c -- x -->]><a/>
+=====
+<!X>
+=====
+<?xml version="1.0" encoding="utf-8" standalone='yes'?><a/>
+=====
+<?xml-stylesheet href="x"?><a/>
+=====
+<?xml?><a/>
+=====
+<?xml version=1.0?><a/>
+=====
+<?xml version="1.0?><a/>
+=====
+<?xml versionx="2" version="1.0"?><a/>
+=====
+<?xml version=""?><a/>
+=====
+<?p a?b?><a/>
+=====
+<?p \xff?><a/>
+=====
+<?p
+=====
+<!--
+=====
+<!-- a\x0db -->
+=====
+<a xmlns:p="urn:p" p:x="1" x="2"><p:b p:y="3"/></a>
+=====
+<a xmlns="urn:a" x="1"/>
+=====
+<p:a xmlns:p="urn:1"><p:b xmlns:p="urn:2"><p:c/></p:b><p:d/></p:a>
+=====
+<a xmlns:p="urn:p">
+=====
+<a xmlns:xml="urn:z" xml:b="1"><xml:c/></a>
+=====
+<xmlns:a/>
+=====
+<a xmlns:xmlns="urn:n" xmlns:b="1"/>
+=====
+<node name="/org/freedesktop/Accounts/User1000">
+  <interface name="org.freedesktop.Accounts.User">
+    <property name="UserName" type="s" access="read"/>
+    <property name="AccountType" type="i" access="readwrite"/>
+    <annotation name="org.freedesktop.DBus.Property.EmitsChangedSignal" value="true"/>
+  </interface>
+  <interface name="com.endlessm.ParentalControls.AppFilter">
+    <annotation name="org.freedesktop.Accounts.VendorExtension" value="true"/>
+    <property name="AppFilter" type="(bas)" access="readwrite">
+      <annotation name="org.freedesktop.Accounts.Authentication.ChangeOwn" value="com.endlessm.ParentalControls.AppFilter.ChangeOwn"/>
+    </property>
+  </interface>
+</node>
+=====
+<a b="1"c="2"/>
+=====
+<a b='1'/ >
+=====
+<a b="&amp;&#60;x"/>
+=====
+<a b="&bad;"/>
+=====
+<a b="x
+=====
+<a b="\x09\x0a"/>
+=====
+<a>&#9;&#10;&#13;&#31;</a>
+=====
+<a>&#55296</a>
+=====
+<a>&amp</a>
+=====
+<a>&am p;</a>
+=====
+<a>&#x41 ;</a>
+=====
+<a></a><b>
+=====
+<a><b/></a></a>
+=====
+<a>&</a>
+=====
+<a>&#</a>
+=====
+<a>&#x</a>
+=====
+<a>&lt</a>

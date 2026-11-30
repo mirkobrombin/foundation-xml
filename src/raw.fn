@@ -1,0 +1,322 @@
+package xml
+
+import std.parse
+import std.text
+import texts
+
+// A name with its prefix cut off: `x:name` has the space "x".
+struct qualified {
+    space String
+    local String
+}
+
+// The bytes from start to end of a document; found is false when there
+// is none.
+struct span {
+    start u64
+    end u64
+    found bool
+}
+
+fn predefined(name String) u64 {
+    if name == "lt" return 60
+    if name == "gt" return 62
+    if name == "amp" return 38
+    if name == "apos" return 39
+    if name == "quot" return 34
+    0
+}
+
+fn digitOf(code u64, base u64) bool {
+    if code >= 48 && code <= 57 return true
+    if base != 16 return false
+    (code >= 97 && code <= 102) || (code >= 65 && code <= 70)
+}
+
+fn hexValue(digits String) Result<u64, String> {
+    const size = text.ByteLen(digits)
+    if size == 0 return .Err("refused")
+    var index u64 = 0
+    while index + 1 < size && texts.ByteAt(digits, index) == 48 {
+        index += 1
+    }
+    if size - index > 16 return .Err("refused")
+    var out u64 = 0
+    while index < size {
+        const code = texts.ByteAt(digits, index)
+        var digit = code - 48
+        if code >= 97 {
+            digit = code - 87
+        }
+        if code >= 65 && code <= 70 {
+            digit = code - 55
+        }
+        out = out * 16 + digit
+        index += 1
+    }
+    .Ok(out)
+}
+
+methods Decoder {
+    fn space(&self) void {
+        var reading = true
+        while reading {
+            const code = self.getc()
+            if code == none() return
+            reading = code == 32 || code == 13 || code == 10 || code == 9
+            if !reading {
+                self.ungetc(code)
+            }
+        }
+    }
+
+    // Reads the bytes of a name, up to the first ASCII byte that cannot
+    // stand in one.
+    fn readName(&self) bool {
+        const first = self.mustgetc()
+        if first == none() return false
+        if first < 128 && !nameByte(first) {
+            self.ungetc(first)
+            return false
+        }
+        var reading = true
+        while reading {
+            const code = self.mustgetc()
+            if code == none() return false
+            reading = code >= 128 || nameByte(code)
+            if !reading {
+                self.ungetc(code)
+            }
+        }
+        true
+    }
+
+    fn name(&self) Result<String, String> {
+        const start = self.offset
+        if !self.readName() return .Err("no name")
+        if !self.isName(start, self.offset) {
+            self.fail("invalid XML name: " + self.sanitized(start, self.offset))
+            return .Err("refused")
+        }
+        self.textOf(start, self.offset)
+    }
+
+    fn nsname(&self) Result<qualified, String> {
+        const written = self.name() else {
+            return .Err("no name")
+        }
+        const parts = texts.Split(written, 58)
+        if parts.Len() > 2 return .Err("no name")
+        const plain = parts.Len() == 1 || parts.At(0) == "" ||
+            parts.At(1) == ""
+        if plain return .Ok(qualified { space = "" local = written })
+        .Ok(qualified {
+            space = text.Copy(parts.At(0))
+            local = text.Copy(parts.At(1))
+        })
+    }
+
+    fn rawToken(&self) Result<Token, String> {
+        if self.problem != "" return .Err("stopped")
+        if self.closing {
+            self.closing = false
+            return .Ok(named(.End, self.closeSpace, self.closeLocal))
+        }
+        const first = self.getc()
+        if first == none() return .Err("stopped")
+        if first == 60 return self.markup()
+        self.ungetc(first)
+        const data = self.text(0, false) else {
+            return .Err("stopped")
+        }
+        .Ok(holding(.Text, data, true))
+    }
+
+    // Reads the token a `<` opens.
+    fn markup(&self) Result<Token, String> {
+        const code = self.mustgetc()
+        if code == none() return .Err("stopped")
+        if code == 47 return self.endTag()
+        if code == 63 return self.instruction()
+        if code == 33 return self.bang()
+        self.ungetc(code)
+        self.startTag()
+    }
+
+    fn endTag(&self) Result<Token, String> {
+        const found = self.nsname() else {
+            if self.problem == "" {
+                self.fail("expected element name after </")
+            }
+            return .Err("stopped")
+        }
+        self.space()
+        const code = self.mustgetc()
+        if code == none() return .Err("stopped")
+        if code != 62 {
+            self.fail("invalid characters between </" + found.local + " and >")
+            return .Err("stopped")
+        }
+        .Ok(named(.End, found.space, found.local))
+    }
+
+    fn instruction(&self) Result<Token, String> {
+        const target = self.name() else {
+            if self.problem == "" {
+                self.fail("expected target name after <?")
+            }
+            return .Err("stopped")
+        }
+        self.space()
+        const start = self.offset
+        var before u64 = 0
+        var reading = true
+        while reading {
+            const code = self.mustgetc()
+            if code == none() return .Err("stopped")
+            reading = before != 63 || code != 62
+            before = code
+        }
+        const end = self.offset - 2
+        if target == "xml" && !self.declarationAccepted(start, end) {
+            return .Err("stopped")
+        }
+        var made = named(.Instruction, "", target)
+        const data = self.textOf(start, end) else {
+            made.Valid = false
+            return .Ok(made)
+        }
+        made.Data = data
+        .Ok(made)
+    }
+
+    // Checks the version and the encoding an XML declaration names.
+    fn declarationAccepted(&self, start u64, end u64) bool {
+        const version = self.parameter("version", start, end)
+        const written = self.shown(version.start, version.end)
+        if version.found && version.end > version.start && written != "1.0" {
+            self.problem = "xml: unsupported version \"" + written +
+                "\"; only version 1.0 is supported"
+            return false
+        }
+        const encoding = self.parameter("encoding", start, end)
+        const named = texts.Lower(self.shown(encoding.start, encoding.end))
+        if encoding.found && encoding.end > encoding.start && named != "utf-8" {
+            self.problem = "xml: encoding \"" +
+                self.shown(encoding.start, encoding.end) +
+                "\" declared but Decoder.CharsetReader is nil"
+            return false
+        }
+        true
+    }
+
+    // Finds the value of a parameter of an instruction the way Go's
+    // procInst does: after the first `name=` followed by a quote.
+    fn parameter(self, key String, start u64, end u64) span {
+        const wanted = key + "="
+        const size = text.ByteLen(wanted)
+        var at = start
+        while at < end {
+            const found = self.find(wanted, at, end)
+            if !found.found || found.start + size >= end {
+                return span { start = 0 end = 0 found = false }
+            }
+            const quote = self.byteAt(found.start + size)
+            at = found.start + size + 1
+            if quote == 39 || quote == 34 {
+                return self.quotedUntil(at, end, quote)
+            }
+        }
+        span { start = 0 end = 0 found = false }
+    }
+
+    fn quotedUntil(self, start u64, end u64, quote u64) span {
+        var at = start
+        while at < end {
+            if self.byteAt(at) == quote {
+                return span { start = start end = at found = true }
+            }
+            at += 1
+        }
+        span { start = 0 end = 0 found = false }
+    }
+
+    fn find(self, wanted String, start u64, end u64) span {
+        const size = text.ByteLen(wanted)
+        var at = start
+        while at + size <= end {
+            var index u64 = 0
+            while index < size && self.byteAt(at + index) ==
+                texts.ByteAt(wanted, index) {
+                index += 1
+            }
+            if index == size {
+                return span { start = at end = at + size found = true }
+            }
+            at += 1
+        }
+        span { start = 0 end = 0 found = false }
+    }
+
+    fn bang(&self) Result<Token, String> {
+        const code = self.mustgetc()
+        if code == none() return .Err("stopped")
+        if code == 45 return self.comment()
+        if code == 91 return self.section()
+        self.directive()
+    }
+
+    fn comment(&self) Result<Token, String> {
+        const second = self.mustgetc()
+        if second == none() return .Err("stopped")
+        if second != 45 {
+            self.fail("invalid sequence <!- not part of <!--")
+            return .Err("stopped")
+        }
+        const start = self.offset
+        var before u64 = 0
+        var last u64 = 0
+        var reading = true
+        while reading {
+            const code = self.mustgetc()
+            if code == none() return .Err("stopped")
+            if before == 45 && last == 45 && code != 62 {
+                self.fail("invalid sequence \"--\" not allowed in comments")
+                return .Err("stopped")
+            }
+            reading = before != 45 || last != 45
+            before = last
+            last = code
+        }
+        const data = self.textOf(start, self.offset - 3) else {
+            return .Ok(holding(.Comment, "", false))
+        }
+        .Ok(holding(.Comment, data, true))
+    }
+
+    fn section(&self) Result<Token, String> {
+        const opening = "CDATA["
+        var index u64 = 0
+        while index < 6 {
+            const code = self.mustgetc()
+            if code == none() return .Err("stopped")
+            if code != texts.ByteAt(opening, index) {
+                self.fail("invalid <![ sequence")
+                return .Err("stopped")
+            }
+            index += 1
+        }
+        const data = self.text(0, true) else {
+            return .Err("stopped")
+        }
+        .Ok(holding(.Text, data, true))
+    }
+}
+
+fn parsedNumber(digits String, base u64) Result<u64, String> {
+    if base == 16 return hexValue(digits)
+    const value = parse.U64(digits) else {
+        return .Err("refused")
+    }
+    .Ok(value)
+}

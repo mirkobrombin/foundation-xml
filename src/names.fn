@@ -1,0 +1,207 @@
+package xml
+
+import std.text
+import texts
+
+// One entry of the stack of open elements: an element with its name as
+// written, or the binding a declaration made on it replaced: the prefix in
+// space and, when bound is true, the URL it stood for in local.
+struct frame {
+    element bool
+    space String
+    local String
+    bound bool
+}
+
+fn xmlURL() String {
+    "http://www.w3.org/XML/1998/namespace"
+}
+
+methods Decoder {
+    // Reads the next token, with name spaces applied to the names of
+    // elements and attributes. Ends with the text of an error: "EOF" when
+    // the document ended where it may, which Ended reports, or the message
+    // Go's encoding/xml gives. Once it fails, it fails the same way again.
+    fn Token(&self) Result<Token, String> {
+        const raw = self.rawToken() else {
+            if self.problem == "EOF" && self.Depth() > 0 {
+                self.fail("unexpected EOF")
+            }
+            return .Err(text.Copy(self.problem))
+        }
+        if raw.IsStart() return .Ok(self.opened(raw))
+        if !raw.IsEnd() return .Ok(raw)
+        const closed = self.closed(raw) else {
+            return .Err(text.Copy(self.problem))
+        }
+        .Ok(closed)
+    }
+
+    // Reads tokens up to the end of the element whose start was read last,
+    // as Go's Skip does.
+    fn Skip(&self) Result<void, String> {
+        var depth = 0
+        var reading = true
+        while reading {
+            const next = self.Token() else error {
+                return .Err(error)
+            }
+            if next.IsStart() {
+                depth += 1
+            }
+            if next.IsEnd() {
+                if depth == 0 return .Ok
+                depth -= 1
+            }
+        }
+        .Ok
+    }
+
+    fn opened(&self, raw Token) Token {
+        var index = 0
+        while index < raw.AttributeNames.Len() {
+            const space = raw.AttributeSpaces.At(index)
+            const local = raw.AttributeNames.At(index)
+            const value = raw.AttributeValues.At(index)
+            index += 1
+            if space == "xmlns" {
+                self.bind(local, value)
+            }
+            if space == "" && local == "xmlns" {
+                self.bind("", value)
+            }
+        }
+        self.elements.PushFront(frame {
+            element = true
+            space = text.Copy(raw.Space)
+            local = text.Copy(raw.Local)
+            bound = false
+        })
+        const space = self.translated(raw.Space, raw.Local, true)
+        var made = named(.Start, space, raw.Local)
+        index = 0
+        while index < raw.AttributeNames.Len() {
+            const space = raw.AttributeSpaces.At(index)
+            const local = raw.AttributeNames.At(index)
+            made.AttributeSpaces.Append(self.translated(space, local, false))
+            made.AttributeNames.Append($local)
+            made.AttributeValues.Append(raw.AttributeValues.At(index))
+            index += 1
+        }
+        made
+    }
+
+    // Binds a prefix to a URL, keeping what it was bound to for when the
+    // element closes.
+    fn bind(&self, prefix String, url String) void {
+        const index = self.prefixes.Find(prefix)
+        var previous = frame {
+            element = false
+            space = text.Copy(prefix)
+            local = ""
+            bound = false
+        }
+        if index >= 0 {
+            const current = self.urls.At(index)
+            previous.bound = text.StartsWith(current, "+")
+            previous.local = texts.Slice(current, 1, text.ByteLen(current))
+        }
+        self.elements.PushFront($previous)
+        self.store(prefix, "+" + url)
+    }
+
+    fn store(&self, prefix String, $value String) void {
+        const index = self.prefixes.Find(prefix)
+        if index >= 0 {
+            self.urls.Set(index, $value)
+            return
+        }
+        self.prefixes.Append(text.Copy(prefix))
+        self.urls.Append($value)
+    }
+
+    // Finds the URL a prefix is bound to.
+    fn bound(self, prefix String) Result<String, String> {
+        const index = self.prefixes.Find(prefix)
+        if index < 0 return .Err("unbound")
+        const current = self.urls.At(index)
+        if !text.StartsWith(current, "+") return .Err("unbound")
+        .Ok(texts.Slice(current, 1, text.ByteLen(current)))
+    }
+
+    fn translated(self, space String, local String, element bool) String {
+        if space == "xmlns" return text.Copy(space)
+        if space == "" && !element return ""
+        if space == "" && local == "xmlns" return ""
+        var key = text.Copy(space)
+        if space == "xml" {
+            key = xmlURL()
+        }
+        const found = self.bound(key) else {
+            return key
+        }
+        found
+    }
+
+    fn closed(&self, raw Token) Result<Token, String> {
+        const top = self.elements.PopFront()
+        match top {
+            None: {
+                self.fail("unexpected end element </" + raw.Local + ">")
+                return .Err("stopped")
+            }
+            Some(opened): {
+                if !opened.element {
+                    self.fail("unexpected end element </" + raw.Local + ">")
+                    return .Err("stopped")
+                }
+                if opened.local != raw.Local {
+                    self.fail("element <" + opened.local + "> closed by </" +
+                        raw.Local + ">")
+                    return .Err("stopped")
+                }
+                if opened.space != raw.Space {
+                    self.fail(spaceMismatch(opened, raw))
+                    return .Err("stopped")
+                }
+            }
+        }
+        const space = self.translated(raw.Space, raw.Local, true)
+        const made = named(.End, space, raw.Local)
+        self.unbind()
+        .Ok(made)
+    }
+
+    // Restores the bindings the element just closed replaced.
+    fn unbind(&self) void {
+        var reading = true
+        while reading {
+            const top = self.elements.PopFront()
+            match top {
+                None: {
+                    return
+                }
+                Some(entry): {
+                    if entry.element {
+                        self.elements.PushFront($entry)
+                        return
+                    }
+                    var value = "-"
+                    if entry.bound {
+                        value = "+" + entry.local
+                    }
+                    self.store(entry.space, $value)
+                }
+            }
+        }
+    }
+}
+
+fn spaceMismatch(opened frame, raw Token) String {
+    var space = text.Copy(raw.Space)
+    if space == "" {
+        space = "\"\""
+    }
+    "element <" + opened.local + "> in space " + opened.space +
+        " closed by </" + raw.Local + "> in space " + space
+}

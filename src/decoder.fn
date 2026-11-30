@@ -1,0 +1,379 @@
+package xml
+
+import std.bytes
+import std.collections
+import std.format
+import std.text
+import texts
+
+fn none() u64 {
+    256
+}
+
+// Holds one character read from bytes the way Go's utf8.DecodeRune reads
+// it: 65533 and a width of 1 for bytes that are not valid UTF-8.
+struct decoded {
+    code u64
+    width u64
+    valid bool
+}
+
+// A part of a document: the bytes from start to end, written as they are,
+// or one character when start equals end.
+struct piece {
+    start u64
+    end u64
+    code u64
+}
+
+// Reads the tokens of an XML document the way Go's encoding/xml Decoder
+// does in its default strict mode, error messages included. A document
+// that names an encoding other than UTF-8 is refused, as Go refuses it
+// without a CharsetReader.
+struct Decoder {
+    data own bytes.Bytes
+    size u64
+    offset u64
+    line u64
+    problem String
+    closing bool
+    closeSpace String
+    closeLocal String
+    elements own collections.List<frame>
+    prefixes texts.List
+    urls texts.List
+
+    fn byteAt(self, at u64) u64 {
+        if at >= self.size return none()
+        const value = self.data.At(at) else {
+            return none()
+        }
+        value
+    }
+
+    fn getc(&self) u64 {
+        if self.problem != "" return none()
+        if self.offset >= self.size {
+            self.problem = "EOF"
+            return none()
+        }
+        const value = self.byteAt(self.offset)
+        self.offset += 1
+        if value == 10 {
+            self.line += 1
+        }
+        value
+    }
+
+    fn ungetc(&self, value u64) void {
+        if value == 10 {
+            self.line -= 1
+        }
+        self.offset -= 1
+    }
+
+    fn mustgetc(&self) u64 {
+        const value = self.getc()
+        if value == none() && self.problem == "EOF" {
+            self.fail("unexpected EOF")
+        }
+        value
+    }
+
+    fn syntax(self, message String) String {
+        "XML syntax error on line " + format.U64(self.line) + ": " + message
+    }
+
+    fn fail(&self, message String) void {
+        self.problem = self.syntax(message)
+    }
+
+    // Reports whether the document ended where it may end: after its last
+    // token and outside any element.
+    fn Ended(self) bool {
+        self.problem == "EOF"
+    }
+
+    // Counts the elements open and the name space declarations made on
+    // them: the depth encoding/xml refuses to decode a value past, beyond
+    // 10000.
+    fn Depth(self) i32 {
+        self.elements.Len()
+    }
+
+    // Reads the bytes from start to end as text; nothing when they are
+    // not valid UTF-8.
+    fn textOf(self, start u64, end u64) Result<String, String> {
+        if start >= end return .Ok("")
+        const part = self.data.Slice(start, end) else {
+            return .Err("out of range")
+        }
+        const written = part.Text() else {
+            return .Err("not UTF-8")
+        }
+        .Ok(written)
+    }
+
+    fn shown(self, start u64, end u64) String {
+        const written = self.textOf(start, end) else {
+            return "?"
+        }
+        written
+    }
+
+    // Reads the bytes from start to end as text for a message, writing
+    // U+FFFD for each run of bytes that are not UTF-8.
+    fn sanitized(self, start u64, end u64) String {
+        var out = ""
+        var at = start
+        var broken = false
+        while at < end {
+            const rune = self.decodeAt(at, end)
+            if !rune.valid {
+                if !broken {
+                    out += texts.FromCode(65533)
+                }
+                broken = true
+                at += 1
+                continue
+            }
+            broken = false
+            out += self.shown(at, at + rune.width)
+            at += rune.width
+        }
+        out
+    }
+
+    fn decodeAt(self, at u64, end u64) decoded {
+        const first = self.byteAt(at)
+        if first < 128 return decoded { code = first width = 1 valid = true }
+        const broken = decoded { code = 65533 width = 1 valid = false }
+        if first < 194 || first > 244 return broken
+        var width u64 = 2
+        var code = first & 31
+        if first >= 224 {
+            width = 3
+            code = first & 15
+        }
+        if first >= 240 {
+            width = 4
+            code = first & 7
+        }
+        if at + width > end return broken
+        var index u64 = 1
+        while index < width {
+            const next = self.byteAt(at + index)
+            const low = lowestSecond(first, index)
+            const high = highestSecond(first, index)
+            if next < low || next > high return broken
+            code = (code << 6) | (next & 63)
+            index += 1
+        }
+        decoded { code = code width = width valid = true }
+    }
+
+    // Reports whether the bytes from start to end are a name: a character
+    // that may start one, then characters that may follow.
+    fn isName(self, start u64, end u64) bool {
+        if start >= end return false
+        var at = start
+        var first = true
+        while at < end {
+            const rune = self.decodeAt(at, end)
+            if !rune.valid return false
+            if first && !startsName(rune.code) return false
+            if !first && !startsName(rune.code) && !continuesName(rune.code) {
+                return false
+            }
+            first = false
+            at += rune.width
+        }
+        true
+    }
+
+    // Makes text of pieces, failing on bytes that are not UTF-8 and on
+    // characters XML does not allow, in the order they come.
+    fn assembled(&self, pieces texts.List) Result<String, String> {
+        var out = ""
+        var index = 0
+        while index < pieces.Len() {
+            const part = pieceOf(pieces.At(index))
+            index += 1
+            if part.start == part.end {
+                if !allowed(part.code) {
+                    self.fail("illegal character code " + codeName(part.code))
+                    return .Err("illegal")
+                }
+                out += texts.FromCode(part.code)
+                continue
+            }
+            if !self.checked(part.start, part.end) return .Err("refused")
+            out += self.shown(part.start, part.end)
+        }
+        .Ok(out)
+    }
+
+    fn checked(&self, start u64, end u64) bool {
+        var at = start
+        while at < end {
+            const rune = self.decodeAt(at, end)
+            if !rune.valid {
+                self.fail("invalid UTF-8")
+                return false
+            }
+            if !allowed(rune.code) {
+                self.fail("illegal character code " + codeName(rune.code))
+                return false
+            }
+            at += rune.width
+        }
+        true
+    }
+}
+
+fn lowestSecond(first u64, index u64) u64 {
+    if index != 1 return 128
+    if first == 224 return 160
+    if first == 240 return 144
+    128
+}
+
+fn highestSecond(first u64, index u64) u64 {
+    if index != 1 return 191
+    if first == 237 return 159
+    if first == 244 return 143
+    191
+}
+
+fn startsName(code u64) bool {
+    if code >= 128 return texts.InRanges(startRanges(), code)
+    code == 58 || code == 95 || (code >= 65 && code <= 90) ||
+        (code >= 97 && code <= 122)
+}
+
+fn continuesName(code u64) bool {
+    if code >= 128 return texts.InRanges(nameRanges(), code)
+    code == 45 || code == 46 || (code >= 48 && code <= 57)
+}
+
+// Reports whether a byte may stand in a name; bytes above ASCII are
+// checked later, with the whole character.
+fn nameByte(code u64) bool {
+    startsName(code) || continuesName(code)
+}
+
+// Reports whether XML allows a character in text.
+fn allowed(code u64) bool {
+    code == 9 || code == 10 || code == 13 || (code >= 32 && code <= 55295) ||
+        (code >= 57344 && code <= 65533) || (code >= 65536 && code <= 1114111)
+}
+
+// Writes a code point the way Go's %U does.
+fn codeName(code u64) String {
+    const digits = "0123456789ABCDEF"
+    var out = ""
+    var rest = code
+    while rest > 0 || text.ByteLen(out) < 4 {
+        const digit = rest % 16
+        out = texts.Slice(digits, digit, digit + 1) + out
+        rest = rest / 16
+    }
+    "U+" + out
+}
+
+fn pieceText(start u64, end u64, code u64) String {
+    format.U64(start) + " " + format.U64(end) + " " + format.U64(code)
+}
+
+fn pieceOf(written String) piece {
+    const fields = texts.Fields(written)
+    piece {
+        start = numberOf(fields.At(0))
+        end = numberOf(fields.At(1))
+        code = numberOf(fields.At(2))
+    }
+}
+
+fn numberOf(written String) u64 {
+    var out u64 = 0
+    var index u64 = 0
+    while index < text.ByteLen(written) {
+        out = out * 10 + texts.ByteAt(written, index) - 48
+        index += 1
+    }
+    out
+}
+
+// Collects what a text, a directive or a value becomes: runs of bytes
+// copied from the document and characters put in their place.
+struct collector {
+    pieces texts.List
+    runStart u64
+    runEnd u64
+
+    fn flush(&self) void {
+        if self.runStart == self.runEnd return
+        self.pieces.Append(pieceText(self.runStart, self.runEnd, 0))
+        self.runStart = 0
+        self.runEnd = 0
+    }
+
+    fn copy(&self, at u64) void {
+        if self.runStart != self.runEnd && self.runEnd == at {
+            self.runEnd += 1
+            return
+        }
+        self.flush()
+        self.runStart = at
+        self.runEnd = at + 1
+    }
+
+    fn put(&self, code u64) void {
+        self.flush()
+        self.pieces.Append(pieceText(0, 0, code))
+    }
+
+    // Keeps a byte of character data, writing a line end for `\r` and
+    // nothing for the `\n` of a `\r\n`.
+    fn keep(&self, at u64, code u64, last u64) void {
+        if code == 13 {
+            self.put(10)
+            return
+        }
+        if last == 13 && code == 10 return
+        self.copy(at)
+    }
+
+    fn unwrite(&self, count u64) void {
+        self.runEnd -= count
+    }
+}
+
+fn collecting() collector {
+    collector { pieces = texts.NewList() runStart = 0 runEnd = 0 }
+}
+
+fn lengthOf(data bytes.Bytes) u64 {
+    const measured = data.Len() else {
+        return 0
+    }
+    measured
+}
+
+// Reads a document held in bytes.
+fn NewDecoder($data own bytes.Bytes) own Decoder {
+    const size = lengthOf(data)
+    own Decoder {
+        data = $data
+        size = size
+        offset = 0
+        line = 1
+        problem = ""
+        closing = false
+        closeSpace = ""
+        closeLocal = ""
+        elements = collections.NewList<frame>()
+        prefixes = texts.NewList()
+        urls = texts.NewList()
+    }
+}

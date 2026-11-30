@@ -1,0 +1,5 @@
+format foundation.lock/v1
+root xml 0.1.0
+target linux
+package texts 0.1.5 sha256:9ffbfea0715e3a683d276a3d89b40168c5924aec2cbe01c9218519fac4ad4c9a registry foundation
+edge xml texts

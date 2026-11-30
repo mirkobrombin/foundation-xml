@@ -1,0 +1,203 @@
+package xml
+
+import std.bytes
+import std.format
+import std.fs
+import std.text
+import texts
+
+fn readText(path String) String {
+    const content = fs.ReadTextSync(path, 4194304) else {
+        panic("cannot read " + path)
+    }
+    content
+}
+
+fn hexDigit(code u64) u64 {
+    if code >= 97 return code - 87
+    code - 48
+}
+
+// Turns a document of the corpus into bytes, reading `\xHH` as one byte.
+fn documentBytes(written String) own bytes.Bytes {
+    const size = text.ByteLen(written)
+    const opened = bytes.NewBuilder(size + 1) else {
+        panic("cannot build a document")
+    }
+    var builder = opened
+    var index u64 = 0
+    while index < size {
+        var code = texts.ByteAt(written, index)
+        var width u64 = 1
+        const escaped = code == 92 && index + 3 < size &&
+            texts.ByteAt(written, index + 1) == 120
+        if escaped {
+            code = hexDigit(texts.ByteAt(written, index + 2)) * 16 +
+                hexDigit(texts.ByteAt(written, index + 3))
+            width = 4
+        }
+        // The builder has room for every byte of the document.
+        discard builder.WriteByte(code)
+        index += width
+    }
+    const made = builder.Finish() else {
+        panic("cannot finish a document")
+    }
+    $made
+}
+
+fn quotedData(value String, valid bool) String {
+    if !valid return "invalid"
+    var out = "\""
+    var index u64 = 0
+    const size = text.ByteLen(value)
+    while index < size {
+        const rune = texts.RuneAt(value, index)
+        const code = rune.Code
+        const start = index
+        index += rune.Width
+        if code == 34 || code == 92 {
+            out += "\\" + texts.Slice(value, start, index)
+            continue
+        }
+        if code < 32 || code == 127 {
+            out += "\\x" + hexPair(code)
+            continue
+        }
+        out += texts.Slice(value, start, index)
+    }
+    out + "\""
+}
+
+fn hexPair(code u64) String {
+    const digits = "0123456789abcdef"
+    const high = code / 16
+    const low = code % 16
+    texts.Slice(digits, high, high + 1) + texts.Slice(digits, low, low + 1)
+}
+
+fn described(token Token) String {
+    match token.Kind {
+        Start: {
+            var line = "start " + token.Space + "|" + token.Local
+            var index = 0
+            while index < token.AttributeNames.Len() {
+                line += " " + token.AttributeSpaces.At(index) + "|" +
+                    token.AttributeNames.At(index) + "=" +
+                    quotedData(token.AttributeValues.At(index), true)
+                index += 1
+            }
+            line
+        }
+        End: "end " + token.Space + "|" + token.Local
+        Text: "text " + quotedData(token.Data, token.Valid)
+        Comment: "comment " + quotedData(token.Data, token.Valid)
+        Instruction: "procinst " + token.Local + " " +
+            quotedData(token.Data, token.Valid)
+        Directive: "directive " + quotedData(token.Data, token.Valid)
+    }
+}
+
+fn dumped(written String) texts.List {
+    var out = texts.NewList()
+    var reader = NewDecoder(documentBytes(written))
+    var reading = true
+    while reading {
+        const next = reader.Token() else error {
+            out.Append("error " + error)
+            return out
+        }
+        out.Append(described(next))
+    }
+    out
+}
+
+test "tokens are read as encoding/xml reads them" {
+    var rest = readText("testdata/corpus.txt")
+    const wanted = texts.Lines(readText("testdata/go.txt"))
+    var got = texts.NewList()
+    var count = 0
+    var reading = true
+    while reading {
+        const parts = texts.Cut(rest, "\n=====\n")
+        got.Append("doc " + format.I32(count))
+        const lines = dumped(parts.Before)
+        var index = 0
+        while index < lines.Len() {
+            got.Append(lines.At(index))
+            index += 1
+        }
+        count += 1
+        if !parts.Found break
+        rest = text.Copy(parts.After)
+    }
+    var index = 0
+    while index < wanted.Len() && index < got.Len() {
+        if !got.Is(index, wanted.At(index)) {
+            panic("line " + format.I32(index + 1) + ": got " + got.At(index) +
+                " want " + wanted.At(index))
+        }
+        index += 1
+    }
+    expect(got.Len() == wanted.Len())
+}
+
+test "an attribute is found by its local name" {
+    var reader = NewDecoder(bytes.FromText("<a x:b=\"1\" b=\"2\" c=\"3\"/>"))
+    const first = reader.Token() else {
+        panic("no token")
+    }
+    expect(first.Attribute("b") == "2" && first.Attribute("c") == "3")
+    expect(first.Attribute("d") == "" && !first.Has("d") && first.Has("b"))
+    const second = reader.Token() else {
+        panic("no end")
+    }
+    expect(second.IsEnd())
+    expect(reader.Depth() == 0)
+}
+
+test "skipping reads to the end of the element" {
+    const document = "<a><b><c/>text<d></d></b><e/></a>"
+    var reader = NewDecoder(bytes.FromText(document))
+    const root = reader.Token() else {
+        panic("no root")
+    }
+    const child = reader.Token() else {
+        panic("no child")
+    }
+    expect(root.IsStart() && child.Local == "b")
+    reader.Skip() else {
+        panic("cannot skip")
+    }
+    const next = reader.Token() else {
+        panic("no sibling")
+    }
+    expect(next.IsStart() && next.Local == "e")
+}
+
+test "deep nesting is read in one pass and counted" {
+    var opening = "<a xmlns:p=\"u\">"
+    var closing = "</a>"
+    var count = 0
+    while count < 15 {
+        const opened = text.Copy(opening)
+        const closed = text.Copy(closing)
+        opening = opened + opened
+        closing = closed + closed
+        count += 1
+    }
+    var reader = NewDecoder(bytes.FromText(opening + closing))
+    var deepest = 0
+    var tokens = 0
+    var reading = true
+    while reading {
+        const next = reader.Token() else {
+            break
+        }
+        if reader.Depth() > deepest {
+            deepest = reader.Depth()
+        }
+        tokens += 1
+    }
+    expect(reader.Ended() && tokens == 65536 && deepest == 65536)
+}

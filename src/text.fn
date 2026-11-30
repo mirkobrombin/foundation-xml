@@ -1,0 +1,343 @@
+package xml
+
+import std.text
+import texts
+
+fn going() u64 {
+    0
+}
+
+fn finished() u64 {
+    1
+}
+
+fn failed() u64 {
+    2
+}
+
+// The last two bytes of character data, which tell where `]]>` ends a
+// CDATA section.
+struct recent {
+    before u64
+    last u64
+
+    fn closes(self, code u64) bool {
+        self.before == 93 && self.last == 93 && code == 62
+    }
+}
+
+// Where a directive stands: inside quotes, and how many `<` are open.
+struct nesting {
+    quote u64
+    depth i32
+}
+
+// Gives the character an entity's digits name, or none() for digits that
+// are no number or no character.
+fn character(digits String, base u64) u64 {
+    const value = parsedNumber(digits, base) else {
+        return none()
+    }
+    if value > 1114111 return none()
+    if value >= 55296 && value <= 57343 return 65533
+    value
+}
+
+methods Decoder {
+    // Reads character data up to a `<`, a closing quote when quote is one,
+    // or `]]>` in a CDATA section, the way Go's text does.
+    fn text(&self, quote u64, cdata bool) Result<String, String> {
+        var out = collecting()
+        var marks = recent { before = 0 last = 0 }
+        var state = going()
+        while state == going() {
+            state = self.textStep(&out, &marks, quote, cdata)
+        }
+        if state == failed() return .Err("stopped")
+        out.flush()
+        self.assembled(out.pieces)
+    }
+
+    fn textStep(
+        &self,
+        &out collector,
+        &marks recent,
+        quote u64,
+        cdata bool
+    ) u64 {
+        const at = self.offset
+        const code = self.getc()
+        if code == none() return self.textEnded(cdata)
+        if quote == 0 && marks.closes(code) {
+            return self.sectionEnded(&out, cdata)
+        }
+        if code == 60 && !cdata return self.textOpening(quote)
+        if quote != 0 && code == quote return finished()
+        if code == 38 && !cdata {
+            const replaced = self.entity(at) else {
+                return failed()
+            }
+            out.put(replaced)
+            marks.before = 0
+            marks.last = 0
+            return going()
+        }
+        out.keep(at, code, marks.last)
+        marks.before = marks.last
+        marks.last = code
+        going()
+    }
+
+    fn textEnded(&self, cdata bool) u64 {
+        if !cdata return finished()
+        if self.problem == "EOF" {
+            self.fail("unexpected EOF in CDATA section")
+        }
+        failed()
+    }
+
+    fn sectionEnded(&self, &out collector, cdata bool) u64 {
+        if cdata {
+            out.unwrite(2)
+            return finished()
+        }
+        self.fail("unescaped ]]> not in CDATA section")
+        failed()
+    }
+
+    fn textOpening(&self, quote u64) u64 {
+        if quote != 0 {
+            self.fail("unescaped < inside quoted string")
+            return failed()
+        }
+        self.ungetc(60)
+        finished()
+    }
+
+    // Reads an entity after its `&` and gives the character it stands for.
+    fn entity(&self, at u64) Result<u64, String> {
+        const code = self.mustgetc()
+        if code == none() return .Err("stopped")
+        if code == 35 {
+            const value = self.numbered() else {
+                return .Err("stopped")
+            }
+            return self.entityFound(at, value)
+        }
+        self.ungetc(code)
+        const value = self.predefinedEntity(at) else {
+            return .Err("stopped")
+        }
+        self.entityFound(at, value)
+    }
+
+    fn entityFound(&self, at u64, found u64) Result<u64, String> {
+        if found != none() return .Ok(found)
+        var written = self.sanitized(at, self.offset)
+        if !text.EndsWith(written, ";") {
+            written += " (no semicolon)"
+        }
+        self.fail("invalid character entity " + written)
+        .Err("stopped")
+    }
+
+    // Reads `#` digits and `;` and gives the character, or none() when the
+    // entity names none.
+    fn numbered(&self) Result<u64, String> {
+        var code = self.mustgetc()
+        if code == none() return .Err("stopped")
+        var base u64 = 10
+        if code == 120 {
+            base = 16
+            code = self.mustgetc()
+            if code == none() return .Err("stopped")
+        }
+        const start = self.offset - 1
+        while digitOf(code, base) {
+            code = self.mustgetc()
+            if code == none() return .Err("stopped")
+        }
+        if code != 59 {
+            self.ungetc(code)
+            return .Ok(none())
+        }
+        .Ok(character(self.shown(start, self.offset - 1), base))
+    }
+
+    // Reads a name and `;` and gives the character of a predefined entity,
+    // or none() for any other.
+    fn predefinedEntity(&self, at u64) Result<u64, String> {
+        const start = self.offset
+        if !self.readName() && self.problem != "" return .Err("stopped")
+        const end = self.offset
+        const code = self.mustgetc()
+        if code == none() return .Err("stopped")
+        if code != 59 {
+            self.ungetc(code)
+            return .Ok(none())
+        }
+        if !self.isName(start, end) return .Ok(none())
+        const value = predefined(self.shown(start, end))
+        if value == 0 return .Ok(none())
+        .Ok(value)
+    }
+
+    fn directive(&self) Result<Token, String> {
+        var out = collecting()
+        out.copy(self.offset - 1)
+        var marks = nesting { quote = 0 depth = 0 }
+        var reading = true
+        while reading {
+            const code = self.mustgetc()
+            if code == none() return .Err("stopped")
+            if marks.quote == 0 && code == 62 && marks.depth == 0 break
+            var pending = code
+            while pending != none() {
+                pending = self.directiveByte(&out, &marks, pending)
+            }
+            if self.problem != "" return .Err("stopped")
+        }
+        out.flush()
+        self.directiveToken(out.pieces)
+    }
+
+    // Handles one byte of a directive and gives back a byte still to be
+    // handled, or none().
+    fn directiveByte(&self, &out collector, &marks nesting, code u64) u64 {
+        out.copy(self.offset - 1)
+        if code == marks.quote {
+            marks.quote = 0
+            return none()
+        }
+        if marks.quote != 0 return none()
+        if code == 39 || code == 34 {
+            marks.quote = code
+            return none()
+        }
+        if code == 62 {
+            marks.depth -= 1
+            return none()
+        }
+        if code != 60 return none()
+        const next = self.commentOpening(&out)
+        if next != none() {
+            marks.depth += 1
+        }
+        next
+    }
+
+    // Reads what follows a `<` inside a directive. A comment is read to its
+    // end and stands as one space; anything else is kept, and the byte that
+    // ended the `<!--` comes back to be handled in turn.
+    fn commentOpening(&self, &out collector) u64 {
+        const opening = "!--"
+        const start = self.offset
+        var index u64 = 0
+        while index < 3 {
+            const code = self.mustgetc()
+            if code == none() return none()
+            if code != texts.ByteAt(opening, index) {
+                var kept = start
+                while kept < start + index {
+                    out.copy(kept)
+                    kept += 1
+                }
+                return code
+            }
+            index += 1
+        }
+        out.unwrite(1)
+        var before u64 = 0
+        var last u64 = 0
+        var reading = true
+        while reading {
+            const code = self.mustgetc()
+            if code == none() return none()
+            reading = before != 45 || last != 45 || code != 62
+            before = last
+            last = code
+        }
+        out.put(32)
+        none()
+    }
+
+    fn directiveToken(self, pieces texts.List) Result<Token, String> {
+        var data = ""
+        var index = 0
+        while index < pieces.Len() {
+            const part = pieceOf(pieces.At(index))
+            index += 1
+            if part.start == part.end {
+                data += texts.FromCode(part.code)
+                continue
+            }
+            const written = self.textOf(part.start, part.end) else {
+                return .Ok(holding(.Directive, "", false))
+            }
+            data += written
+        }
+        .Ok(holding(.Directive, data, true))
+    }
+
+    fn startTag(&self) Result<Token, String> {
+        const found = self.nsname() else {
+            if self.problem == "" {
+                self.fail("expected element name after <")
+            }
+            return .Err("stopped")
+        }
+        var made = named(.Start, found.space, found.local)
+        var reading = true
+        while reading {
+            self.space()
+            const code = self.mustgetc()
+            if code == none() return .Err("stopped")
+            if code == 47 {
+                const next = self.mustgetc()
+                if next == none() return .Err("stopped")
+                if next != 62 {
+                    self.fail("expected /> in element")
+                    return .Err("stopped")
+                }
+                self.closing = true
+                self.closeSpace = text.Copy(found.space)
+                self.closeLocal = text.Copy(found.local)
+                break
+            }
+            if code == 62 break
+            self.ungetc(code)
+            if !self.readAttribute(&made) return .Err("stopped")
+        }
+        .Ok(made)
+    }
+
+    fn readAttribute(&self, &made Token) bool {
+        const found = self.nsname() else {
+            if self.problem == "" {
+                self.fail("expected attribute name in element")
+            }
+            return false
+        }
+        self.space()
+        const equals = self.mustgetc()
+        if equals == none() return false
+        if equals != 61 {
+            self.fail("attribute name without = in element")
+            return false
+        }
+        self.space()
+        const quote = self.mustgetc()
+        if quote == none() return false
+        if quote != 34 && quote != 39 {
+            self.fail("unquoted or missing attribute value in element")
+            return false
+        }
+        const value = self.text(quote, false) else {
+            return false
+        }
+        made.AttributeSpaces.Append(text.Copy(found.space))
+        made.AttributeNames.Append(text.Copy(found.local))
+        made.AttributeValues.Append($value)
+        true
+    }
+}

@@ -1,0 +1,107 @@
+package xml
+
+import std.text
+import texts
+
+// Tells what a token is.
+enum Kind {
+    // An element opens: `<name attribute="value">`, or the first half of
+    // `<name/>`.
+    Start
+    // An element closes: `</name>`, or the second half of `<name/>`.
+    End
+    // Character data, with entities replaced and line ends made `\n`, or a
+    // CDATA section as written.
+    Text
+    // A comment, without `<!--` and `-->`.
+    Comment
+    // A processing instruction: its target in Local, the rest in Data.
+    Instruction
+    // A directive such as `<!DOCTYPE ...>`, without `<!` and `>`, with any
+    // comment in it turned into one space.
+    Directive
+}
+
+// Holds one token of a document.
+struct Token {
+    // Tells what the token is.
+    Kind Kind
+    // Holds the name space of an element: the URL its prefix stands for,
+    // or the prefix itself when no declaration names it.
+    Space String
+    // Holds the local name of an element, or the target of an instruction.
+    Local String
+    // Lists the name spaces of the attributes, in the order written.
+    AttributeSpaces texts.List
+    // Lists the local names of the attributes.
+    AttributeNames texts.List
+    // Lists the values of the attributes.
+    AttributeValues texts.List
+    // Holds the text of a Text, Comment, Instruction or Directive token.
+    Data String
+    // Tells that Data holds the token's bytes: false when a comment, an
+    // instruction or a directive is not valid UTF-8, and Data is empty.
+    Valid bool
+
+    // Reports whether the token opens an element.
+    fn IsStart(self) bool {
+        match self.Kind {
+            Start: true
+            _: false
+        }
+    }
+
+    // Reports whether the token closes an element.
+    fn IsEnd(self) bool {
+        match self.Kind {
+            End: true
+            _: false
+        }
+    }
+
+    // Returns the value of the last attribute with a local name, whatever
+    // its name space, or nothing when there is none: the attribute
+    // encoding/xml stores in a field tagged with that name.
+    fn Attribute(self, local String) String {
+        var index = self.AttributeNames.Len() - 1
+        while index >= 0 {
+            if self.AttributeNames.At(index) == local {
+                return text.Copy(self.AttributeValues.At(index))
+            }
+            index -= 1
+        }
+        ""
+    }
+
+    // Reports whether an attribute with a local name is there.
+    fn Has(self, local String) bool {
+        self.AttributeNames.Contains(local)
+    }
+}
+
+fn token(kind Kind) Token {
+    Token {
+        Kind = kind
+        Space = ""
+        Local = ""
+        AttributeSpaces = texts.NewList()
+        AttributeNames = texts.NewList()
+        AttributeValues = texts.NewList()
+        Data = ""
+        Valid = true
+    }
+}
+
+fn named(kind Kind, space String, local String) Token {
+    var made = token(kind)
+    made.Space = text.Copy(space)
+    made.Local = text.Copy(local)
+    made
+}
+
+fn holding(kind Kind, data String, valid bool) Token {
+    var made = token(kind)
+    made.Data = text.Copy(data)
+    made.Valid = valid
+    made
+}

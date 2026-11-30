@@ -1,0 +1,570 @@
+doc 0
+start |node
+end |node
+error EOF
+doc 1
+start |node
+start |interface |name="a.b"
+start |property |name="P" |type="s" |access="readwrite"
+end |property
+end |interface
+end |node
+error EOF
+doc 2
+procinst xml "version=\"1.0\" encoding=\"UTF-8\""
+text "\x0a"
+directive "DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\x0a \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\""
+text "\x0a"
+start |node
+text "\x0a  "
+comment " a comment "
+text "\x0a  "
+start |interface |name="com.example.Thing"
+text "\x0a    "
+start |property |name="Level" |type="u" |access="read"
+end |property
+text "\x0a    "
+start |method |name="Do"
+start |arg |type="s" |direction="in"
+end |arg
+end |method
+text "\x0a  "
+end |interface
+text "\x0a"
+end |node
+error EOF
+doc 3
+error xml: unsupported version "1.1"; only version 1.0 is supported
+doc 4
+error xml: encoding "latin1" declared but Decoder.CharsetReader is nil
+doc 5
+procinst xml "encoding=\"Utf-8\""
+start |a
+end |a
+error EOF
+doc 6
+procinst xml "version=\"1.0\""
+error EOF
+doc 7
+procinst pi "data here"
+start |a
+end |a
+error EOF
+doc 8
+error XML syntax error on line 1: expected target name after <?
+doc 9
+start |a |b="1" |b="2"
+end |a
+error EOF
+doc 10
+start |a |b="x\"y"
+end |a
+error EOF
+doc 11
+error XML syntax error on line 1: unescaped < inside quoted string
+doc 12
+error XML syntax error on line 1: unquoted or missing attribute value in element
+doc 13
+error XML syntax error on line 1: attribute name without = in element
+doc 14
+start |a |b="spaced"
+text "t"
+end |a
+error EOF
+doc 15
+start |a
+text "<>&'\""
+end |a
+error EOF
+doc 16
+start |a
+error XML syntax error on line 1: invalid character entity &# (no semicolon)
+doc 17
+start |a
+error XML syntax error on line 1: invalid character entity &#65 (no semicolon)
+doc 18
+start |a
+error XML syntax error on line 1: invalid character entity &foo;
+doc 19
+start |a
+error XML syntax error on line 1: invalid character entity &;
+doc 20
+start |a
+error XML syntax error on line 1: invalid character entity & (no semicolon)
+doc 21
+start |a
+error XML syntax error on line 1: invalid character entity &#;
+doc 22
+start |a
+error XML syntax error on line 1: invalid character entity &#x;
+doc 23
+start |a
+error XML syntax error on line 1: invalid character entity &lt (no semicolon)
+doc 24
+start |a
+error XML syntax error on line 1: unescaped ]]> not in CDATA section
+doc 25
+start |a
+text "x<y]]&z"
+end |a
+error EOF
+doc 26
+start |a
+error XML syntax error on line 1: unexpected EOF in CDATA section
+doc 27
+start |a
+error XML syntax error on line 1: invalid <![ sequence
+doc 28
+start |a
+text "line\x0aone\x0atwo\x0a"
+end |a
+error EOF
+doc 29
+start |a |b="v\x0aw"
+end |a
+error EOF
+doc 30
+start |a
+error XML syntax error on line 1: illegal character code U+0001
+doc 31
+start |a
+error XML syntax error on line 1: invalid UTF-8
+doc 32
+comment invalid
+start |a
+end |a
+error EOF
+doc 33
+start |a
+error XML syntax error on line 1: illegal character code U+FFFE
+doc 34
+start |a
+error XML syntax error on line 1: element <a> closed by </b>
+doc 35
+error XML syntax error on line 1: unexpected end element </a>
+doc 36
+start |a
+start |b
+error XML syntax error on line 1: element <b> closed by </a>
+doc 37
+start |a
+error XML syntax error on line 1: unexpected EOF
+doc 38
+error XML syntax error on line 1: unexpected EOF
+doc 39
+error XML syntax error on line 1: unexpected EOF
+doc 40
+start urn:x|a xmlns|x="urn:x"
+start urn:x|b
+end urn:x|b
+start y|c
+end y|c
+end urn:x|a
+error EOF
+doc 41
+start urn:d|a |xmlns="urn:d"
+start |b |xmlns=""
+end |b
+start urn:d|c
+end urn:d|c
+end urn:d|a
+error EOF
+doc 42
+start urn:1|a xmlns|x="urn:1"
+error XML syntax error on line 1: element <a> in space x closed by </a> in space y
+doc 43
+error XML syntax error on line 1: expected element name after <
+doc 44
+start |:a
+end |:a
+error EOF
+doc 45
+start |a:
+end |a:
+error EOF
+doc 46
+start http://www.w3.org/XML/1998/namespace|a http://www.w3.org/XML/1998/namespace|lang="en"
+end http://www.w3.org/XML/1998/namespace|a
+error EOF
+doc 47
+start |a xmlns|name="v" |name="w" x|name="z"
+end |a
+error EOF
+doc 48
+error XML syntax error on line 1: invalid XML name: 1a
+doc 49
+start a1-.|b
+end a1-.|b
+error EOF
+doc 50
+start |é
+end |é
+error EOF
+doc 51
+start |a·b
+end |a·b
+error EOF
+doc 52
+error XML syntax error on line 1: invalid XML name: ·a
+doc 53
+start |a
+end |a
+error EOF
+doc 54
+start |a
+error XML syntax error on line 1: expected element name after </
+doc 55
+start |a
+error XML syntax error on line 1: invalid characters between </a and >
+doc 56
+comment " ok "
+error XML syntax error on line 1: invalid sequence "--" not allowed in comments
+doc 57
+error XML syntax error on line 1: invalid sequence <!- not part of <!--
+doc 58
+error XML syntax error on line 1: unexpected EOF
+doc 59
+directive "DOCTYPE a [<!ENTITY e \"x>y\">   <!ELEMENT a ANY>]"
+start |a
+end |a
+error EOF
+doc 60
+error XML syntax error on line 1: unexpected EOF
+doc 61
+error XML syntax error on line 1: unexpected EOF
+doc 62
+text "text before"
+start |a
+end |a
+text "text after"
+error XML syntax error on line 1: unexpected EOF
+doc 63
+text "   "
+error EOF
+doc 64
+error EOF
+doc 65
+start |a
+end |a
+start |b
+end |b
+error EOF
+doc 66
+start |a
+end |a
+error XML syntax error on line 1: invalid character entity &bad;
+doc 67
+start |a
+text "\x0a"
+start |b
+end |b
+text "\x0a"
+end |a
+error EOF
+doc 68
+procinst xml "version=\"1.0\""
+directive "DOCTYPE x"
+start |x |a="1"
+text "&"
+start |y
+end |y
+end |x
+error EOF
+doc 69
+start |a |b="<"
+end |a
+error EOF
+doc 70
+start |a |b="<" |c="\""
+end |a
+error EOF
+doc 71
+start |a
+procinst inner "pi "
+end |a
+error EOF
+doc 72
+error XML syntax error on line 1: expected /> in element
+doc 73
+start |a
+end |a
+error EOF
+doc 74
+start |a |b="1" |c="2"
+end |a
+error EOF
+doc 75
+start |a
+text "tail]]"
+end |a
+error EOF
+doc 76
+start |a
+error XML syntax error on line 1: unescaped ]]> not in CDATA section
+doc 77
+start |a |b="]]>"
+end |a
+error EOF
+doc 78
+start |a
+error XML syntax error on line 3: invalid character entity &bogus;
+doc 79
+start |a
+text "\x0a\x0a"
+error XML syntax error on line 3: element <a> closed by </b>
+doc 80
+start |a
+text "AB"
+end |a
+error EOF
+doc 81
+start |a
+error XML syntax error on line 1: invalid character entity &#99999999999999999999999;
+doc 82
+start |a
+error XML syntax error on line 1: invalid character entity &#xFFFFFFFFFFFFFFFFF;
+doc 83
+start |a
+text "��􏿿"
+end |a
+error EOF
+doc 84
+start |a
+error XML syntax error on line 1: invalid character entity &#x110000;
+doc 85
+error XML syntax error on line 1: invalid XML name: a�
+doc 86
+error XML syntax error on line 1: invalid XML name: b�
+doc 87
+start |a
+error XML syntax error on line 1: invalid character entity &a�;
+doc 88
+start |a
+text "a\x0ab\x0ac"
+end |a
+error EOF
+doc 89
+start |a
+error XML syntax error on line 1: invalid UTF-8
+doc 90
+start |a
+text "]]"
+end |a
+error EOF
+doc 91
+directive "DOCTYPE a [<>]"
+start |a
+end |a
+error EOF
+doc 92
+directive "DOCTYPE a [<!>]"
+start |a
+end |a
+error EOF
+doc 93
+directive "DOCTYPE a [<!-x>]"
+start |a
+end |a
+error EOF
+doc 94
+directive "DOCTYPE a [ ]"
+start |a
+end |a
+error EOF
+doc 95
+error XML syntax error on line 1: unexpected EOF
+doc 96
+directive "DOCTYPE a \"it's >\" 'say \">\"'"
+start |a
+end |a
+error EOF
+doc 97
+directive invalid
+start |a
+end |a
+error EOF
+doc 98
+directive "DOCTYPE a [ ]"
+start |a
+end |a
+error EOF
+doc 99
+directive "X"
+error EOF
+doc 100
+procinst xml "version=\"1.0\" encoding=\"utf-8\" standalone='yes'"
+start |a
+end |a
+error EOF
+doc 101
+procinst xml-stylesheet "href=\"x\""
+start |a
+end |a
+error EOF
+doc 102
+procinst xml ""
+start |a
+end |a
+error EOF
+doc 103
+procinst xml "version=1.0"
+start |a
+end |a
+error EOF
+doc 104
+procinst xml "version=\"1.0"
+start |a
+end |a
+error EOF
+doc 105
+procinst xml "versionx=\"2\" version=\"1.0\""
+start |a
+end |a
+error EOF
+doc 106
+procinst xml "version=\"\""
+start |a
+end |a
+error EOF
+doc 107
+procinst p "a?b"
+start |a
+end |a
+error EOF
+doc 108
+procinst p invalid
+start |a
+end |a
+error EOF
+doc 109
+error XML syntax error on line 1: unexpected EOF
+doc 110
+error XML syntax error on line 1: unexpected EOF
+doc 111
+comment " a\x0db "
+error EOF
+doc 112
+start |a xmlns|p="urn:p" urn:p|x="1" |x="2"
+start urn:p|b urn:p|y="3"
+end urn:p|b
+end |a
+error EOF
+doc 113
+start urn:a|a |xmlns="urn:a" |x="1"
+end urn:a|a
+error EOF
+doc 114
+start urn:1|a xmlns|p="urn:1"
+start urn:2|b xmlns|p="urn:2"
+start urn:2|c
+end urn:2|c
+end urn:2|b
+start urn:1|d
+end urn:1|d
+end urn:1|a
+error EOF
+doc 115
+start |a xmlns|p="urn:p"
+error XML syntax error on line 1: unexpected EOF
+doc 116
+start |a xmlns|xml="urn:z" http://www.w3.org/XML/1998/namespace|b="1"
+start http://www.w3.org/XML/1998/namespace|c
+end http://www.w3.org/XML/1998/namespace|c
+end |a
+error EOF
+doc 117
+start xmlns|a
+end xmlns|a
+error EOF
+doc 118
+start |a xmlns|xmlns="urn:n" xmlns|b="1"
+end |a
+error EOF
+doc 119
+start |node |name="/org/freedesktop/Accounts/User1000"
+text "\x0a  "
+start |interface |name="org.freedesktop.Accounts.User"
+text "\x0a    "
+start |property |name="UserName" |type="s" |access="read"
+end |property
+text "\x0a    "
+start |property |name="AccountType" |type="i" |access="readwrite"
+end |property
+text "\x0a    "
+start |annotation |name="org.freedesktop.DBus.Property.EmitsChangedSignal" |value="true"
+end |annotation
+text "\x0a  "
+end |interface
+text "\x0a  "
+start |interface |name="com.endlessm.ParentalControls.AppFilter"
+text "\x0a    "
+start |annotation |name="org.freedesktop.Accounts.VendorExtension" |value="true"
+end |annotation
+text "\x0a    "
+start |property |name="AppFilter" |type="(bas)" |access="readwrite"
+text "\x0a      "
+start |annotation |name="org.freedesktop.Accounts.Authentication.ChangeOwn" |value="com.endlessm.ParentalControls.AppFilter.ChangeOwn"
+end |annotation
+text "\x0a    "
+end |property
+text "\x0a  "
+end |interface
+text "\x0a"
+end |node
+error EOF
+doc 120
+start |a |b="1" |c="2"
+end |a
+error EOF
+doc 121
+error XML syntax error on line 1: expected /> in element
+doc 122
+start |a |b="&<x"
+end |a
+error EOF
+doc 123
+error XML syntax error on line 1: invalid character entity &bad;
+doc 124
+error XML syntax error on line 1: unexpected EOF
+doc 125
+start |a |b="\x09\x0a"
+end |a
+error EOF
+doc 126
+start |a
+error XML syntax error on line 1: illegal character code U+001F
+doc 127
+start |a
+error XML syntax error on line 1: invalid character entity &#55296 (no semicolon)
+doc 128
+start |a
+error XML syntax error on line 1: invalid character entity &amp (no semicolon)
+doc 129
+start |a
+error XML syntax error on line 1: invalid character entity &am (no semicolon)
+doc 130
+start |a
+error XML syntax error on line 1: invalid character entity &#x41 (no semicolon)
+doc 131
+start |a
+end |a
+start |b
+error XML syntax error on line 1: unexpected EOF
+doc 132
+start |a
+start |b
+end |b
+end |a
+error XML syntax error on line 1: unexpected end element </a>
+doc 133
+start |a
+error XML syntax error on line 1: invalid character entity & (no semicolon)
+doc 134
+start |a
+error XML syntax error on line 1: invalid character entity &# (no semicolon)
+doc 135
+start |a
+error XML syntax error on line 1: invalid character entity &#x (no semicolon)
+doc 136
+start |a
+error XML syntax error on line 1: invalid character entity &lt (no semicolon)
